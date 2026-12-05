@@ -60,6 +60,15 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'report'"
+              class="link"
+              type="button"
+              :data-testid="`risk-trace-${row.id}`"
+              @click="openRiskTrace(row)"
+            >
+              风险追溯
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -86,6 +95,47 @@
       </form>
     </div>
 
+    <div v-if="trace" class="modal-backdrop" data-testid="risk-trace-modal" @click.self="closeTrace">
+      <div class="modal trace-modal" role="dialog" aria-label="风险编号追溯">
+        <h3>风险编号追溯 · {{ trace.reportNo }}</h3>
+        <p class="trace-label">风险汇总原文（保持不改写）</p>
+        <p class="trace-summary" data-testid="trace-summary">{{ trace.data?.summary_original || '读取中…' }}</p>
+        <p v-if="trace.loading" class="trace-hint">正在按汇总原文中的旧评估编号查询独立记录与迁移回执…</p>
+        <p v-if="trace.error" class="error-text" data-testid="trace-error">{{ trace.error }}</p>
+        <ul class="trace-links" data-testid="trace-links">
+          <li v-for="link in trace.data?.links ?? []" :key="link.risk_code" :data-testid="`trace-link-${link.risk_code}`">
+            <div class="trace-code">
+              <strong>{{ link.risk_code }}</strong>
+              <span v-if="link.found" class="trace-ok">
+                已解析：{{ link.entry?.status }} · 风险等级 {{ String(link.entry?.['风险等级'] ?? '—') }}
+                （id={{ link.entry?.id }}）
+              </span>
+              <span v-else-if="link.recovery_available" class="trace-warn">
+                独立表未查到；迁移回执 {{ link.receipt?.receipt_no }} 仍在，可按此号恢复办理
+              </span>
+              <span v-else class="trace-bad">未查到评估记录，也没有迁移回执</span>
+            </div>
+            <div class="trace-actions">
+              <button
+                v-if="!link.found && link.recovery_available"
+                class="btn primary"
+                type="button"
+                :data-testid="`recover-${link.risk_code}`"
+                :disabled="trace.recovering === link.risk_code"
+                @click="recoverLink(link)"
+              >
+                {{ trace.recovering === link.risk_code ? '恢复中…' : '凭回执恢复办理' }}
+              </button>
+              <span v-if="link.found && link.receipt" class="trace-receipt">回执 {{ link.receipt.receipt_no }}（{{ link.receipt.phase }}）</span>
+            </div>
+          </li>
+        </ul>
+        <div class="page-actions">
+          <button class="btn" type="button" data-testid="trace-close" @click="closeTrace">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -99,11 +149,13 @@ import { computed, onMounted, ref } from 'vue'
 import {
   createEntry,
   downloadEntries,
+  getReportRiskLinks,
   listEntries,
   moduleMeta,
+  recoverRiskByReceipt,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { EntryRow, ReportRiskLinks, RiskLink } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +167,14 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const trace = ref<{
+  reportId: number
+  reportNo: string
+  data: ReportRiskLinks | null
+  loading: boolean
+  error: string
+  recovering: string | null
+} | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -176,6 +236,49 @@ async function runAction(action: string, row: EntryRow) {
   }
 }
 
+async function openRiskTrace(row: EntryRow) {
+  trace.value = {
+    reportId: Number(row.id),
+    reportNo: String(row['报告编号'] ?? row.id),
+    data: null,
+    loading: true,
+    error: '',
+    recovering: null,
+  }
+  try {
+    trace.value.data = await getReportRiskLinks(Number(row.id))
+  } catch (error) {
+    if (trace.value) {
+      trace.value.error = error instanceof Error ? error.message : '风险追溯读取失败'
+    }
+  } finally {
+    if (trace.value) trace.value.loading = false
+  }
+}
+
+function closeTrace() {
+  trace.value = null
+}
+
+async function recoverLink(link: RiskLink) {
+  const current = trace.value
+  if (!current) return
+  current.recovering = link.risk_code
+  current.error = ''
+  try {
+    const result = await recoverRiskByReceipt(link.risk_code)
+    if (!result.ok) throw new Error(result.message || '凭回执恢复失败')
+    current.data = await getReportRiskLinks(current.reportId)
+    await reload()
+  } catch (error) {
+    if (trace.value) {
+      trace.value.error = error instanceof Error ? error.message : '回执恢复失败'
+    }
+  } finally {
+    if (trace.value) trace.value.recovering = null
+  }
+}
+
 let requestNumber = 0
 async function reload() {
   const current = ++requestNumber
@@ -192,3 +295,64 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.trace-modal {
+  width: min(640px, 100%);
+}
+.trace-label {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.trace-summary {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.trace-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.trace-links {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.trace-links li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.trace-code {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.trace-ok { color: #17643a; }
+.trace-warn { color: #b54708; }
+.trace-bad { color: #b42318; }
+.trace-receipt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.trace-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

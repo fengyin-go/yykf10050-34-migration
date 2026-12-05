@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, OverviewResult, PageResult, ReportRiskLinks } from '@/data/types'
 
 export { moduleMeta }
 
@@ -67,4 +67,20 @@ export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
   return await response.json()
+}
+
+/** 解析审核报告风险汇总原文中的 RISK 编号，并逐条解析独立评估/迁移回执。 */
+export async function getReportRiskLinks(reportId: number): Promise<ReportRiskLinks> {
+  const response = await request(`/api/report/${reportId}/risk-links`)
+  if (!response.ok) throw new Error('风险编号追溯读取失败')
+  return (await response.json()) as ReportRiskLinks
+}
+
+/** 切换后按旧评估编号凭风险历史迁移回执恢复评估记录。 */
+export async function recoverRiskByReceipt(riskCode: string): Promise<ActionResult> {
+  const response = await request('/api/risk-migration/recover', {
+    method: 'POST',
+    body: JSON.stringify({ risk_code: riskCode }),
+  })
+  return (await response.json()) as ActionResult
 }

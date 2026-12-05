@@ -5,6 +5,15 @@ services:
       - "8000:8000"
     environment:
       - APP_ENV=local
+      # 数据库与风险迁移回执落在命名卷，容器重建后仍可按原编号回查、续跑。
+      - WORKBENCH_DB=/srv/app/runtime/workbench.sqlite3
+      - RISK_RECEIPT_PATH=/srv/app/runtime/workbench.sqlite3.risk-receipt.json
+      - RUN_RISK_MIGRATION=1
+    volumes:
+      - workbench-runtime:/srv/app/runtime
+    # 入口脚本会先执行幂等迁移再启动服务；迁移中断时容器退出，
+    # 由 restart 策略拉起并按回执续跑。
+    restart: unless-stopped
   frontend:
     build: ./frontend
     ports:
@@ -14,3 +23,17 @@ services:
       VITE_PROXY_TARGET: http://backend:8000
     depends_on:
       - backend
+  # 可选的一次性迁移作业：docker compose run --rm migrate
+  migrate:
+    build: ./backend
+    profiles: ["migrate"]
+    environment:
+      - WORKBENCH_DB=/srv/app/runtime/workbench.sqlite3
+      - RISK_RECEIPT_PATH=/srv/app/runtime/workbench.sqlite3.risk-receipt.json
+    volumes:
+      - workbench-runtime:/srv/app/runtime
+    entrypoint: ["python", "-m", "app.migrate"]
+    command: ["run"]
+
+volumes:
+  workbench-runtime:

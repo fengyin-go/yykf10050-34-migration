@@ -31,6 +31,39 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow | null
+  application_id?: string | null
+  retryable?: boolean
+}
+
+export type RiskReceipt = {
+  receipt_no: string
+  risk_code: string
+  legacy_id: number | null
+  target_id: number | null
+  source_status: string | null
+  source_risk_level: string | null
+  phase: string
+  migrated_at?: string | null
+  recovered_at?: string | null
+}
+
+export type RiskLink = {
+  risk_code: string
+  found: boolean
+  entry: EntryRow | null
+  receipt: RiskReceipt | null
+  resolvable: boolean
+  recovery_available: boolean
+}
+
+export type ReportRiskLinks = {
+  report_id: number
+  报告编号?: string
+  summary_original: string
+  codes: string[]
+  links: RiskLink[]
+  all_resolvable: boolean
 }
 
 export type OverviewResult = {

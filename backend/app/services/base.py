@@ -6,6 +6,10 @@ from typing import Any
 from app.store import store
 
 
+class BusinessReject(Exception):
+    """业务规则拒绝（如评估编号重复）：由统一异常处理转成 200 + ok:false 回执。"""
+
+
 class BaseModuleService:
     MODULE = ""
     ENTITY = ""

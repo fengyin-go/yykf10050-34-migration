@@ -92,6 +92,10 @@ desktop.ini
 *.pid
 *.seed
 
+# ===== 端到端验收运行产物（脚本与旧版快照保留，work 可重建） =====
+acceptance/work/
+acceptance/__pycache__/
+
 # BEGIN LOCAL BUILD EXCLUSIONS
 **/.git/**
 **/.hg/**

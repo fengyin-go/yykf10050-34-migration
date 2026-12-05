@@ -19,6 +19,8 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    application_id: str | None = None
+    retryable: bool = False
 
 
 class EntryPayload(BaseModel):
